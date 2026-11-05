@@ -43,8 +43,9 @@ export default function AboutProject() {
       </div>
 
       <p className="mt-5 rounded-xl bg-[#f7faf7] p-4 text-sm leading-6 text-slate-600">
-        A future service can implement POST /api/analyze. Current output is
-        generated locally; no model inference runs.
+        Backend and computer vision are integrated. Images are analyzed via
+        POST /api/analyze using the trained YOLOv8 model, detecting plastic bottles,
+        carrier bags, and single-use plastics with automated reports and visual overlays.
       </p>
     </div>
   );

@@ -19,6 +19,7 @@ export default function AnalyzeImage() {
     [locationBusy, setLocationBusy] = useState(false),
     [locationError, setLocationError] = useState(""),
     [fileError, setFileError] = useState(""),
+    [confidence, setConfidence] = useState(0.08),
     token = useRef(0),
     { loading, error, analyze, reset } = useAnalysis(),
     navigate = useNavigate();
@@ -77,6 +78,7 @@ export default function AnalyzeImage() {
         file,
         { ...metadata, manualLocationName: metadata.manualLocationName.trim() },
         preview,
+        confidence,
       );
     if (result) {
       saveAnalysis(result);
@@ -172,6 +174,55 @@ export default function AnalyzeImage() {
           </section>
         )}
 
+        {metadata && (
+          <section className="panel space-y-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="section-title">Detection Sensitivity</h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Adjust confidence threshold. Lower values detect weathered, distant, or partially buried plastic bottles and bags.
+                </p>
+              </div>
+              <span className="rounded-full bg-forest/10 px-2.5 py-1 text-xs font-semibold text-forest">
+                Threshold: {Math.round(confidence * 100)}%
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <input
+                type="range"
+                min="0.05"
+                max="0.35"
+                step="0.01"
+                value={confidence}
+                onChange={(e) => setConfidence(parseFloat(e.target.value))}
+                className="h-2 w-full cursor-pointer accent-forest"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[
+                { label: "High Sensitivity (Recommended)", value: 0.08 },
+                { label: "Balanced", value: 0.15 },
+                { label: "Strict", value: 0.25 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setConfidence(preset.value)}
+                  className={`rounded-lg border px-2.5 py-1 transition ${
+                    Math.abs(confidence - preset.value) < 0.005
+                      ? "border-forest bg-forest text-white"
+                      : "border-line bg-white text-slate-600 hover:border-forest"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {(fileError || error) && (
           <p role="alert" className="flex gap-2 text-sm text-rose-700">
             <AlertCircle size={17} />
@@ -182,15 +233,14 @@ export default function AnalyzeImage() {
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e3ece6] bg-[#f8fbf8] p-4">
           <p className="flex max-w-xl gap-2 text-xs leading-5 text-slate-600">
             <Info size={16} className="shrink-0 text-forest" />
-            Demo results are generated locally. Your image and metadata are not
-            sent to a server or analyzed by a real model.
+            Image is analyzed in real-time by your custom-trained YOLOv8 computer vision model.
           </p>
           <Button
             disabled={!file || !metadata || metadataLoading}
             loading={loading}
             onClick={run}
           >
-            {loading ? "Preparing demo…" : "Generate demo analysis"}
+            {loading ? "Analyzing with YOLOv8…" : "Analyze image with YOLO"}
           </Button>
         </div>
       </div>

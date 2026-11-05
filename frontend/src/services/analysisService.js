@@ -1,8 +1,8 @@
 import { apiRequest } from "./apiClient";
 import { generateDemoAnalysis } from "../utils/demoAnalysis";
 
-// Keep demo mode enabled until matching backend endpoints are available.
-const USE_MOCK_ANALYSIS = true;
+// Set to false to use the trained YOLOv8 backend API
+const USE_MOCK_ANALYSIS = false;
 
 function normalizeApiResult(result, file, metadata, previewDataUrl) {
   const detections = result.detections || [];
@@ -12,12 +12,15 @@ function normalizeApiResult(result, file, metadata, previewDataUrl) {
       counts[item.category] = (counts[item.category] || 0) + 1;
       return counts;
     }, {});
+
+  const modelImage = result.annotatedImage || previewDataUrl;
+
   return {
     ...result,
     id: result.id || crypto.randomUUID?.() || "analysis-" + Date.now(),
     fileName: result.fileName || file.name,
     analyzedAt: result.analyzedAt || new Date().toISOString(),
-    mode: "api",
+    mode: result.mode || "yolov8",
     isSimulated: false,
     detections,
     categoryCounts,
@@ -28,25 +31,24 @@ function normalizeApiResult(result, file, metadata, previewDataUrl) {
           detections.length
         : 0),
     metadata,
-    previewDataUrl,
+    previewDataUrl: modelImage,
+    annotatedImage: modelImage,
+    rawPreviewDataUrl: previewDataUrl,
   };
 }
 
-async function analyzeWithBackend(file, metadata, previewDataUrl) {
+async function analyzeWithBackend(file, metadata, previewDataUrl, confidence = 0.08) {
   const form = new FormData();
   form.append("file", file);
-  return normalizeApiResult(
-    await apiRequest("/api/analyze", { method: "POST", body: form }),
-    file,
-    metadata,
-    previewDataUrl,
-  );
+  const query = confidence ? `?confidence=${confidence}` : "";
+  const result = await apiRequest(`/api/analyze${query}`, { method: "POST", body: form });
+  return normalizeApiResult(result, file, metadata, previewDataUrl);
 }
 
-export async function analyzeImage(file, metadata, previewDataUrl) {
+export async function analyzeImage(file, metadata, previewDataUrl, confidence = 0.08) {
   if (USE_MOCK_ANALYSIS) {
     await new Promise((resolve) => window.setTimeout(resolve, 650));
     return generateDemoAnalysis(file, previewDataUrl, metadata);
   }
-  return analyzeWithBackend(file, metadata, previewDataUrl);
+  return analyzeWithBackend(file, metadata, previewDataUrl, confidence);
 }

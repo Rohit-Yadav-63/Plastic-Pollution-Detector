@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { analyzeImage } from "../services/analysisService";
+
 export default function useAnalysis() {
   const [loading, setLoading] = useState(false),
     [result, setResult] = useState(null),
     [error, setError] = useState("");
-  async function analyze(file, metadata, preview) {
+
+  async function analyze(file, metadata, preview, confidence = 0.08) {
     setLoading(true);
     setError("");
     try {
-      const value = await analyzeImage(file, metadata, preview);
+      const value = await analyzeImage(file, metadata, preview, confidence);
       setResult(value);
       return value;
     } catch (e) {
@@ -18,9 +20,11 @@ export default function useAnalysis() {
       setLoading(false);
     }
   }
+
   function reset() {
     setResult(null);
     setError("");
   }
+
   return { loading, result, error, analyze, reset };
 }

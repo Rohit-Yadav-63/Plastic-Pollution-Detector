@@ -1,4 +1,4 @@
-﻿import { FileImage } from "lucide-react";
+import { FileImage } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import Button from "../components/common/Button";
 import EmptyState from "../components/common/EmptyState";
@@ -39,7 +39,7 @@ export default function AnalysisResults() {
           <h2 className="page-title mt-2">Analysis results</h2>
           <p className="page-subtitle">
             {analysis.fileName} · {formatDate(analysis.analyzedAt)} ·{" "}
-            {analysis.isSimulated ? "Simulated output" : "API output"}
+            {analysis.isSimulated ? "Simulated output" : "YOLOv8 Detection"}
           </p>
         </div>
       </div>
@@ -56,7 +56,9 @@ export default function AnalysisResults() {
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-[1.1fr_.9fr]">
         <section>
           <h3 className="mb-3 text-sm font-semibold">
-            Computer vision results (demo)
+            {analysis.isSimulated
+              ? "Computer vision results (demo)"
+              : "Computer vision results (YOLOv8)"}
           </h3>
           <AnnotatedImage analysis={analysis} />
         </section>

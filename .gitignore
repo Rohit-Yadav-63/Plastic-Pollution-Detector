@@ -5,3 +5,18 @@ dist/
 !.env.example
 *.log
 .DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# Ultralytics & model cache
+.yolo/
+runs/
+
+# SQLite databases
+*.sqlite3
+*.db-journal

@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Download, Printer } from "lucide-react";
 import Button from "../common/Button";
 import ImageMetadata from "./ImageMetadata";
@@ -97,20 +97,20 @@ export default function SummaryReport({ analysis }) {
         />
         <section className="panel p-5">
           <p className="text-xs font-semibold uppercase tracking-widest text-forest">
-            Illustrative demo output
+            {analysis.isSimulated ? "Illustrative demo output" : "YOLOv8 Assessment"}
           </p>
           <h3 className="mt-1 text-base font-semibold">
             Pollution analysis summary
           </h3>
           <div className="mt-4 grid grid-cols-3 gap-2">
             <div className="rounded-xl bg-[#f7faf7] p-3">
-              <small className="text-slate-500">Sample items</small>
+              <small className="text-slate-500">Detected items</small>
               <b className="mt-1 block text-xl">
                 {analysis.detections?.length || 0}
               </b>
             </div>
             <div className="rounded-xl bg-[#f7faf7] p-3">
-              <small className="text-slate-500">Demo score</small>
+              <small className="text-slate-500">{analysis.isSimulated ? "Demo score" : "Severity score"}</small>
               <b className="mt-1 block text-xl">{analysis.severityScore}/100</b>
             </div>
             <div className="rounded-xl bg-[#f7faf7] p-3">
@@ -143,25 +143,25 @@ export default function SummaryReport({ analysis }) {
         </section>
       </div>
       <section className="mt-5">
-        <h3 className="section-title">Illustrative annotated preview</h3>
+        <h3 className="section-title">Detection visual</h3>
         <p className="mb-3 mt-1 text-xs text-slate-500">
-          Boxes and labels are simulated and are not verified detections.
+          {analysis.isSimulated
+            ? "Boxes and labels are simulated and are not verified detections."
+            : "Bounding boxes and classifications produced by custom YOLOv8 model inference."}
         </p>
         <AnnotatedImage analysis={analysis} />
       </section>
       <section className="mt-5 rounded-xl bg-[#f7faf7] p-4">
         <h3 className="text-sm font-semibold">
-          Summary and illustrative recommendations
+          Summary and actionable recommendations
         </h3>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          This demo run generated {analysis.detections?.length || 0} sample
-          detections, with{" "}
+          This run generated {analysis.detections?.length || 0} detections, with{" "}
           {String(analysis.severityLabel || "unknown").toLowerCase()}{" "}
-          illustrative severity. These values do not represent verified
-          environmental measurements.
+          severity index.
         </p>
         <ul className="mt-2 list-inside list-disc space-y-1 text-xs leading-5 text-slate-600">
-          {recommendations(counts).map((x) => (
+          {(analysis.report?.recommendations || recommendations(counts)).map((x) => (
             <li key={x}>{x}</li>
           ))}
         </ul>
