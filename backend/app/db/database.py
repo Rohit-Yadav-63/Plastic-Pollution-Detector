@@ -1,130 +1,222 @@
-import sqlite3
+"""
+SQLAlchemy Database Engine & Persistence Layer (MySQL primary + SQLite local fallback)
+"""
+
 import json
-from pathlib import Path
-from typing import List, Dict, Any, Optional
+import logging
+from contextlib import contextmanager
+from typing import Any, Dict, Generator, List, Optional
 
-from ..config import BACKEND_DIR
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
-DB_DIR = BACKEND_DIR / "data"
-DB_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = DB_DIR / "plastic_analyzer.db"
+from ..config import SQLITE_DB_PATH, settings
+from ..models.models import AnalysisRecord, Base, DetectionRecord
 
-def get_connection():
-    conn = sqlite3.connect(str(DB_PATH))
-    conn.row_factory = sqlite3.Row
-    return conn
+logger = logging.getLogger(__name__)
 
-def init_db():
-    with get_connection() as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS analyses (
-                id TEXT PRIMARY KEY,
-                file_name TEXT NOT NULL,
-                analyzed_at TEXT NOT NULL,
-                mode TEXT DEFAULT 'yolov8',
-                severity_score INTEGER NOT NULL,
-                severity_label TEXT NOT NULL,
-                average_confidence REAL NOT NULL,
-                total_detections INTEGER NOT NULL,
-                category_counts TEXT NOT NULL,
-                detections_json TEXT NOT NULL,
-                annotated_image TEXT,
-                report_json TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        conn.commit()
+# Preserved for backwards-compatible diagnostics/tests
+DB_PATH = SQLITE_DB_PATH
 
-def save_analysis_record(record: Dict[str, Any]):
-    init_db()
-    with get_connection() as conn:
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO analyses (
-                id, file_name, analyzed_at, mode, severity_score, severity_label,
-                average_confidence, total_detections, category_counts, detections_json,
-                annotated_image, report_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                record["id"],
-                record["fileName"],
-                record["analyzedAt"],
-                record.get("mode", "yolov8"),
-                record["severityScore"],
-                record["severityLabel"],
-                record["averageConfidence"],
-                len(record.get("detections", [])),
-                json.dumps(record.get("categoryCounts", {})),
-                json.dumps([d if isinstance(d, dict) else d.model_dump() for d in record.get("detections", [])]),
-                record.get("annotatedImage"),
-                json.dumps(record.get("report") if isinstance(record.get("report"), dict) else (record["report"].model_dump() if record.get("report") else {})),
-            ),
+_engine: Optional[Engine] = None
+_SessionLocal: Optional[sessionmaker] = None
+_active_backend: str = "uninitialized"
+
+
+def _create_sqlalchemy_engine(url: str) -> Engine:
+    if url.startswith("sqlite"):
+        SQLITE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        return create_engine(
+            url,
+            connect_args={"check_same_thread": False},
+            future=True,
         )
-        conn.commit()
+    return create_engine(
+        url,
+        pool_pre_ping=True,
+        pool_recycle=3600,
+        pool_size=5,
+        max_overflow=10,
+        future=True,
+    )
+
+
+def _ensure_engine() -> Engine:
+    """Initialize SQLAlchemy engine, falling back to SQLite if MySQL is unreachable and STRICT_MYSQL is false."""
+    global _engine, _SessionLocal, _active_backend
+    if _engine is not None:
+        return _engine
+
+    target_url = settings.DATABASE_URL
+    try:
+        candidate = _create_sqlalchemy_engine(target_url)
+        with candidate.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        _engine = candidate
+        _active_backend = "mysql" if target_url.startswith("mysql") else "sqlite"
+        logger.info("Connected to %s database.", _active_backend.upper())
+    except Exception as exc:
+        if target_url.startswith("sqlite") or settings.STRICT_MYSQL:
+            logger.error("Database connection failed (%s): %s", target_url, exc)
+            raise
+        logger.warning(
+            "MySQL unavailable (%s). Falling back to local SQLite at %s. "
+            "Set STRICT_MYSQL=true to require MySQL.",
+            exc,
+            SQLITE_DB_PATH,
+        )
+        _engine = _create_sqlalchemy_engine(settings.SQLITE_FALLBACK_URL)
+        _active_backend = "sqlite"
+
+    _SessionLocal = sessionmaker(
+        bind=_engine,
+        autoflush=False,
+        autocommit=False,
+        expire_on_commit=False,
+        future=True,
+    )
+    return _engine
+
+
+def get_database_backend() -> str:
+    """Return active database backend name ('mysql' or 'sqlite')."""
+    if _engine is None:
+        _ensure_engine()
+    return _active_backend
+
+
+def init_db() -> None:
+    """Create database tables if they do not exist yet."""
+    engine = _ensure_engine()
+    Base.metadata.create_all(bind=engine)
+    # Lightweight schema migration for existing SQLite databases missing area_density
+    if _active_backend == "sqlite":
+        with engine.begin() as conn:
+            cols = [
+                row[1]
+                for row in conn.execute(text("PRAGMA table_info(analyses)")).fetchall()
+            ]
+            if "area_density" not in cols:
+                conn.execute(
+                    text("ALTER TABLE analyses ADD COLUMN area_density REAL NOT NULL DEFAULT 0.0")
+                )
+
+
+@contextmanager
+def get_db() -> Generator[Session, None, None]:
+    """Provide a transactional SQLAlchemy session."""
+    init_db()
+    assert _SessionLocal is not None
+    session = _SessionLocal()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def _serialize_row(row: AnalysisRecord) -> Dict[str, Any]:
+    return {
+        "id": row.id,
+        "fileName": row.file_name,
+        "analyzedAt": row.analyzed_at,
+        "mode": row.mode,
+        "severityScore": row.severity_score,
+        "severityLabel": row.severity_label,
+        "averageConfidence": row.average_confidence,
+        "totalDetections": row.total_detections,
+        "areaDensity": row.area_density,
+        "categoryCounts": json.loads(row.category_counts or "{}"),
+        "detections": json.loads(row.detections_json or "[]"),
+        "annotatedImage": row.annotated_image,
+        "report": json.loads(row.report_json) if row.report_json else None,
+    }
+
+
+def save_analysis_record(record: Dict[str, Any]) -> None:
+    """Persist an analysis result and its child detection rows into MySQL/SQLite."""
+    detections_list = [
+        d if isinstance(d, dict) else d.model_dump()
+        for d in record.get("detections", [])
+    ]
+    report_obj = record.get("report")
+    if report_obj is not None and not isinstance(report_obj, dict):
+        report_obj = report_obj.model_dump()
+
+    with get_db() as session:
+        existing = session.get(AnalysisRecord, record["id"])
+        if existing is not None:
+            session.delete(existing)
+            session.flush()
+
+        analysis_row = AnalysisRecord(
+            id=record["id"],
+            file_name=record["fileName"],
+            analyzed_at=record["analyzedAt"],
+            mode=record.get("mode", "yolov8"),
+            severity_score=int(record["severityScore"]),
+            severity_label=record["severityLabel"],
+            average_confidence=float(record["averageConfidence"]),
+            total_detections=len(detections_list),
+            area_density=float(record.get("areaDensity", 0.0)),
+            category_counts=json.dumps(record.get("categoryCounts", {})),
+            detections_json=json.dumps(detections_list),
+            annotated_image=record.get("annotatedImage"),
+            report_json=json.dumps(report_obj) if report_obj else None,
+        )
+        for det in detections_list:
+            box = det.get("box", {})
+            analysis_row.detection_items.append(
+                DetectionRecord(
+                    detection_uid=str(det.get("id", "det")),
+                    category=str(det.get("category", "Other plastics")),
+                    raw_category=str(det.get("rawCategory", det.get("category", "other_plastic"))),
+                    confidence=float(det.get("confidence", 0.0)),
+                    box_x=float(box.get("x", 0.0)),
+                    box_y=float(box.get("y", 0.0)),
+                    box_width=float(box.get("width", 0.0)),
+                    box_height=float(box.get("height", 0.0)),
+                )
+            )
+        session.add(analysis_row)
+
 
 def get_recent_analyses(limit: int = 50) -> List[Dict[str, Any]]:
-    init_db()
-    with get_connection() as conn:
-        cursor = conn.execute(
-            "SELECT * FROM analyses ORDER BY created_at DESC LIMIT ?",
-            (limit,),
+    """Return the most recent analyses ordered newest first."""
+    with get_db() as session:
+        rows = (
+            session.query(AnalysisRecord)
+            .order_by(AnalysisRecord.created_at.desc())
+            .limit(limit)
+            .all()
         )
-        rows = cursor.fetchall()
-        results = []
-        for r in rows:
-            results.append({
-                "id": r["id"],
-                "fileName": r["file_name"],
-                "analyzedAt": r["analyzed_at"],
-                "mode": r["mode"],
-                "severityScore": r["severity_score"],
-                "severityLabel": r["severity_label"],
-                "averageConfidence": r["average_confidence"],
-                "totalDetections": r["total_detections"],
-                "categoryCounts": json.loads(r["category_counts"]),
-                "detections": json.loads(r["detections_json"]),
-                "annotatedImage": r["annotated_image"],
-                "report": json.loads(r["report_json"]) if r["report_json"] else None,
-            })
-        return results
+        return [_serialize_row(r) for r in rows]
+
 
 def get_analysis_by_id(analysis_id: str) -> Optional[Dict[str, Any]]:
-    init_db()
-    with get_connection() as conn:
-        cursor = conn.execute(
-            "SELECT * FROM analyses WHERE id = ?",
-            (analysis_id,),
-        )
-        r = cursor.fetchone()
-        if not r:
-            return None
-        return {
-            "id": r["id"],
-            "fileName": r["file_name"],
-            "analyzedAt": r["analyzed_at"],
-            "mode": r["mode"],
-            "severityScore": r["severity_score"],
-            "severityLabel": r["severity_label"],
-            "averageConfidence": r["average_confidence"],
-            "totalDetections": r["total_detections"],
-            "categoryCounts": json.loads(r["category_counts"]),
-            "detections": json.loads(r["detections_json"]),
-            "annotatedImage": r["annotated_image"],
-            "report": json.loads(r["report_json"]) if r["report_json"] else None,
-        }
+    """Retrieve a single analysis record by ID."""
+    with get_db() as session:
+        row = session.get(AnalysisRecord, analysis_id)
+        return _serialize_row(row) if row else None
+
 
 def delete_analysis_record(analysis_id: str) -> bool:
-    init_db()
-    with get_connection() as conn:
-        cursor = conn.execute("DELETE FROM analyses WHERE id = ?", (analysis_id,))
-        conn.commit()
-        return cursor.rowcount > 0
-
-def clear_all_analyses() -> bool:
-    init_db()
-    with get_connection() as conn:
-        conn.execute("DELETE FROM analyses")
-        conn.commit()
+    """Delete an analysis record (cascades to child detection rows)."""
+    with get_db() as session:
+        row = session.get(AnalysisRecord, analysis_id)
+        if not row:
+            return False
+        session.delete(row)
         return True
 
+
+def clear_all_analyses() -> bool:
+    """Delete all stored analyses."""
+    with get_db() as session:
+        session.query(DetectionRecord).delete()
+        session.query(AnalysisRecord).delete()
+        return True

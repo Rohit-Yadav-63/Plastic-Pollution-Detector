@@ -19,7 +19,7 @@ export default function AnalyzeImage() {
     [locationBusy, setLocationBusy] = useState(false),
     [locationError, setLocationError] = useState(""),
     [fileError, setFileError] = useState(""),
-    [confidence, setConfidence] = useState(0.08),
+    [confidence, setConfidence] = useState(0.25),
     token = useRef(0),
     { loading, error, analyze, reset } = useAnalysis(),
     navigate = useNavigate();
@@ -191,8 +191,8 @@ export default function AnalyzeImage() {
             <div className="flex items-center gap-4">
               <input
                 type="range"
-                min="0.05"
-                max="0.35"
+                min="0.10"
+                max="0.75"
                 step="0.01"
                 value={confidence}
                 onChange={(e) => setConfidence(parseFloat(e.target.value))}
@@ -202,9 +202,9 @@ export default function AnalyzeImage() {
 
             <div className="flex flex-wrap gap-2 text-xs">
               {[
-                { label: "High Sensitivity (Recommended)", value: 0.08 },
-                { label: "Balanced", value: 0.15 },
-                { label: "Strict", value: 0.25 },
+                { label: "High Sensitivity", value: 0.15 },
+                { label: "Balanced (Recommended)", value: 0.25 },
+                { label: "Strict", value: 0.40 },
               ].map((preset) => (
                 <button
                   key={preset.label}

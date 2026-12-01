@@ -37,7 +37,7 @@ function normalizeApiResult(result, file, metadata, previewDataUrl) {
   };
 }
 
-async function analyzeWithBackend(file, metadata, previewDataUrl, confidence = 0.08) {
+async function analyzeWithBackend(file, metadata, previewDataUrl, confidence = 0.25) {
   const form = new FormData();
   form.append("file", file);
   const query = confidence ? `?confidence=${confidence}` : "";
@@ -45,7 +45,7 @@ async function analyzeWithBackend(file, metadata, previewDataUrl, confidence = 0
   return normalizeApiResult(result, file, metadata, previewDataUrl);
 }
 
-export async function analyzeImage(file, metadata, previewDataUrl, confidence = 0.08) {
+export async function analyzeImage(file, metadata, previewDataUrl, confidence = 0.25) {
   if (USE_MOCK_ANALYSIS) {
     await new Promise((resolve) => window.setTimeout(resolve, 650));
     return generateDemoAnalysis(file, previewDataUrl, metadata);

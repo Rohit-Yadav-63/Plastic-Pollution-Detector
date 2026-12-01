@@ -1,51 +1,49 @@
-from fastapi import APIRouter, UploadFile, File, Query, HTTPException, status
-from fastapi.responses import Response
 import base64
+import logging
 from typing import Optional
 
-from ..services.yolo_service import YOLOAnalyzer
-from ..models.schemas import AnalysisResponse
-from ..db.database import save_analysis_record
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
 
+from ..db.database import save_analysis_record
+from ..models.schemas import AnalysisResponse
+from ..services.detector import PlasticDetector
+
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Analysis"])
 
 ALLOWED_IMAGE_TYPES = {
     "image/jpeg",
+    "image/jpg",
     "image/png",
     "image/webp",
     "image/bmp",
     "image/tiff",
 }
+ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "bmp", "tiff"}
 MAX_FILE_SIZE = 15 * 1024 * 1024  # 15 MB
 
-@router.post("/analyze", response_model=AnalysisResponse)
-async def analyze_image(
-    file: UploadFile = File(..., description="Image file to analyze for plastic waste"),
-    confidence: Optional[float] = Query(
-        None,
-        ge=0.05,
-        le=0.95,
-        description="Confidence threshold (defaults to 0.25)",
-    ),
-):
+
+async def _validate_and_read_image(file: UploadFile) -> bytes:
     if not file.filename:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No filename supplied with uploaded file.",
         )
 
-    # Validate content type if provided
-    if file.content_type and file.content_type not in ALLOWED_IMAGE_TYPES:
-        # Fallback check on file extension
-        ext = file.filename.split(".")[-1].lower() if "." in file.filename else ""
-        if ext not in ["jpg", "jpeg", "png", "webp", "bmp", "tiff"]:
+    if file.content_type and file.content_type.lower() not in ALLOWED_IMAGE_TYPES:
+        ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+        if ext not in ALLOWED_EXTENSIONS:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unsupported file format '{file.content_type}'. Please upload a valid JPEG, PNG, or WebP image.",
+                detail=(
+                    f"Unsupported file format '{file.content_type}'. "
+                    "Please upload a valid JPEG, PNG, WebP, BMP, or TIFF image."
+                ),
             )
 
     contents = await file.read()
-    if len(contents) == 0:
+    if not contents:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The uploaded image file is empty.",
@@ -57,55 +55,77 @@ async def analyze_image(
             detail="Image file exceeds maximum allowable size of 15 MB.",
         )
 
-    analyzer = YOLOAnalyzer.get_instance()
-    if not analyzer.is_loaded:
+    return contents
+
+
+@router.post("/analyze", response_model=AnalysisResponse)
+async def analyze_image(
+    file: UploadFile = File(..., description="Image file to analyze for plastic waste"),
+    confidence: Optional[float] = Query(
+        None,
+        ge=0.05,
+        le=0.95,
+        description="Confidence threshold (defaults to 0.25)",
+    ),
+):
+    contents = await _validate_and_read_image(file)
+
+    detector = PlasticDetector.get_instance()
+    if not detector.is_loaded:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="YOLO detection model is not currently available.",
+            detail="YOLOv8 plastic detection model is not currently loaded.",
         )
 
     try:
-        response = analyzer.analyze(
+        response = detector.analyze(
             image_bytes=contents,
-            filename=file.filename,
+            filename=file.filename or "uploaded_image.jpg",
             conf_threshold=confidence,
         )
         try:
             save_analysis_record(response.model_dump())
         except Exception as db_err:
-            # Non-blocking log if db write fails
-            print(f"Warning: could not persist analysis to database: {db_err}")
+            logger.warning("Could not persist analysis %s to database: %s", response.id, db_err)
         return response
-    except ValueError as e:
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(e),
-        )
-    except Exception as e:
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        logger.error("Failed to analyze image '%s': %s", file.filename, exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to process image: {str(e)}",
-        )
+            detail=f"Failed to process image: {exc}",
+        ) from exc
+
 
 @router.post("/analyze/visual")
 async def analyze_and_return_image(
     file: UploadFile = File(...),
     confidence: Optional[float] = Query(None, ge=0.05, le=0.95),
 ):
-    """Directly returns the annotated JPEG image binary."""
-    contents = await file.read()
-    analyzer = YOLOAnalyzer.get_instance()
-    if not analyzer.is_loaded:
+    """Directly return the annotated JPEG image binary."""
+    contents = await _validate_and_read_image(file)
+    detector = PlasticDetector.get_instance()
+    if not detector.is_loaded:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="YOLO model is not loaded.",
+            detail="YOLOv8 model is not loaded.",
         )
 
-    result = analyzer.analyze(
-        image_bytes=contents,
-        filename=file.filename or "image.jpg",
-        conf_threshold=confidence,
-    )
+    try:
+        result = detector.analyze(
+            image_bytes=contents,
+            filename=file.filename or "image.jpg",
+            conf_threshold=confidence,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
     if not result.annotatedImage:
         raise HTTPException(
@@ -113,8 +133,6 @@ async def analyze_and_return_image(
             detail="Could not generate annotated image.",
         )
 
-    # Decode base64 to binary
-    header, b64data = result.annotatedImage.split(",", 1)
+    _, b64data = result.annotatedImage.split(",", 1)
     image_bytes = base64.b64decode(b64data)
     return Response(content=image_bytes, media_type="image/jpeg")
-

@@ -18,8 +18,10 @@ export const CATEGORY_COLORS = [
 ];
 export function canonicalCategory(name) {
   const x = String(name || "").toLowerCase();
+  if (x.includes("cap") || x.includes("lid") || x.includes("cup"))
+    return CATEGORY_ORDER[6];
   if (x.includes("bottle")) return CATEGORY_ORDER[0];
-  if (x.includes("bag")) return CATEGORY_ORDER[1];
+  if (x.includes("bag") || x.includes("polythene")) return CATEGORY_ORDER[1];
   if (x.includes("wrapper") || x.includes("packaging"))
     return CATEGORY_ORDER[2];
   if (x.includes("straw") || x.includes("cutlery")) return CATEGORY_ORDER[3];

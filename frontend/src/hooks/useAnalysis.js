@@ -6,7 +6,7 @@ export default function useAnalysis() {
     [result, setResult] = useState(null),
     [error, setError] = useState("");
 
-  async function analyze(file, metadata, preview, confidence = 0.08) {
+  async function analyze(file, metadata, preview, confidence = 0.25) {
     setLoading(true);
     setError("");
     try {

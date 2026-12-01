@@ -1,0 +1,19 @@
+# PlastiScan AI - YOLOv8 Plastic Waste Detection Dataset Configuration
+# Unified 9-class taxonomy covering TACO + Roboflow Plastic Waste datasets.
+
+path: ./dataset  # Dataset root directory (relative to ml/ or absolute path)
+train: train/images
+val: val/images
+test: test/images
+
+nc: 9
+names:
+  0: plastic_bottle
+  1: plastic_bag
+  2: polythene_bag
+  3: wrapper
+  4: straw
+  5: styrofoam
+  6: other_plastic
+  7: fishing_net
+  8: bottle_cap
