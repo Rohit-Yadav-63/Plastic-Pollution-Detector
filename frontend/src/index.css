@@ -24,6 +24,33 @@ body {
   min-height: 100vh;
   background: #fff;
 }
+html[data-theme="dark"] body,
+html[data-theme="dark"] #root {
+  background: #111827;
+  color: #e5e7eb;
+}
+html[data-theme="dark"] .bg-white,
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] header {
+  background-color: #1f2937;
+  color: #e5e7eb;
+}
+html[data-theme="dark"] .text-ink,
+html[data-theme="dark"] .text-slate-700,
+html[data-theme="dark"] .text-slate-600 {
+  color: #e5e7eb;
+}
+html[data-theme="dark"] .text-slate-500,
+html[data-theme="dark"] .text-slate-400 {
+  color: #9ca3af;
+}
+html[data-theme="dark"] .border-line {
+  border-color: #374151;
+}
+html[data-theme="dark"] input {
+  background-color: #111827;
+  color: #e5e7eb;
+}
 button,
 input {
   font: inherit;

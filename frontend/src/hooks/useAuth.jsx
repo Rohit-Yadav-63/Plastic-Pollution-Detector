@@ -21,6 +21,11 @@ export function AuthProvider({ children }) {
     busy,
     login: (credentials) => run(() => authService.login(credentials)),
     signup: (credentials) => run(() => authService.signup(credentials)),
+    updateProfile: (updates) => {
+      const nextUser = authService.updateProfile(updates);
+      setUser(nextUser);
+      return nextUser;
+    },
     logout: async () => {
       await authService.logout();
       setUser(null);

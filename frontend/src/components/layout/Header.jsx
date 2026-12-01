@@ -27,9 +27,9 @@ export default function Header() {
         <h1 className="text-sm font-semibold">{title}</h1>
       </div>
       <div className="flex items-center gap-2 sm:gap-4">
-        <span className="hidden rounded-full border border-[#dcebe2] bg-[#f5faf6] px-3 py-1.5 text-xs font-medium text-forest sm:inline">
+        {/* <span className="hidden rounded-full border border-[#dcebe2] bg-[#f5faf6] px-3 py-1.5 text-xs font-medium text-forest sm:inline">
           Demo workspace
-        </span>
+        </span> */}
         <span className="hidden max-w-32 truncate text-xs text-slate-500 md:inline">
           {user?.fullName || user?.email}
         </span>

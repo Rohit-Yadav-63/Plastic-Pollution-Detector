@@ -23,6 +23,13 @@ function storeDemoUser(user, remember) {
 export function getCurrentUser() {
   return readStoredUser();
 }
+export function updateProfile(updates) {
+  const current = readStoredUser();
+  if (!current) throw new Error("No active user session.");
+  const next = { ...current, ...updates };
+  storeDemoUser(next, Boolean(localStorage.getItem(LOCAL_SESSION)));
+  return next;
+}
 export async function login({ email, password, remember = false }) {
   if (!USE_DEMO_AUTH) {
     const response = await apiRequest("/api/auth/login", {
