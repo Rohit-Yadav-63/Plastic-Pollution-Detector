@@ -14,6 +14,15 @@ function normalizeApiResult(result, file, metadata, previewDataUrl) {
     }, {});
 
   const modelImage = result.annotatedImage || previewDataUrl;
+  const currentDeviceLocation =
+    result.deviceLocation || metadata.currentDeviceLocation || null;
+  const resultMetadata = {
+    ...metadata,
+    currentDeviceLocation,
+    currentDeviceLocationRequested: true,
+    currentDeviceLocationAvailable: Boolean(currentDeviceLocation),
+    currentDeviceLocationOmittedForPrivacy: false,
+  };
 
   return {
     ...result,
@@ -30,7 +39,7 @@ function normalizeApiResult(result, file, metadata, previewDataUrl) {
         ? detections.reduce((sum, item) => sum + item.confidence, 0) /
           detections.length
         : 0),
-    metadata,
+    metadata: resultMetadata,
     previewDataUrl: modelImage,
     annotatedImage: modelImage,
     rawPreviewDataUrl: previewDataUrl,
@@ -40,6 +49,15 @@ function normalizeApiResult(result, file, metadata, previewDataUrl) {
 async function analyzeWithBackend(file, metadata, previewDataUrl, confidence = 0.25) {
   const form = new FormData();
   form.append("file", file);
+  const location = metadata.currentDeviceLocation;
+  if (location) {
+    form.append("latitude", String(location.latitude));
+    form.append("longitude", String(location.longitude));
+    if (Number.isFinite(location.accuracy))
+      form.append("location_accuracy", String(location.accuracy));
+    if (location.capturedAt)
+      form.append("location_captured_at", location.capturedAt);
+  }
   const query = confidence ? `?confidence=${confidence}` : "";
   const result = await apiRequest(`/api/analyze${query}`, { method: "POST", body: form });
   return normalizeApiResult(result, file, metadata, previewDataUrl);

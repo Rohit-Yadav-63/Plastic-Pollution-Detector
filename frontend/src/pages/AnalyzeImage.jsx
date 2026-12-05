@@ -1,4 +1,4 @@
-import { AlertCircle, Info, MapPin } from "lucide-react";
+import { AlertCircle, Info } from "lucide-react";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Button from "../components/common/Button";
@@ -53,33 +53,36 @@ export default function AnalyzeImage() {
     }
   }
 
-  async function useDeviceLocation() {
-    setLocationBusy(true);
+  async function run() {
+    if (!file || !metadata || loading || locationBusy) return;
+
+    // This call is deliberately made only from the Analyze button action so the
+    // browser's normal location permission prompt appears at analysis time.
     setLocationError("");
+    setLocationBusy(true);
+    let currentDeviceLocation = null;
     try {
-      const currentDeviceLocation = await requestCurrentDeviceLocation();
-      setMetadata((value) => ({
-        ...value,
-        currentDeviceLocation,
-        currentDeviceLocationAvailable: true,
-        currentDeviceLocationOmittedForPrivacy: false,
-      }));
+      currentDeviceLocation = await requestCurrentDeviceLocation();
     } catch (e) {
-      setLocationError(e.message);
+      // Location is optional: denied, unavailable, or timed out must not block analysis.
+      setLocationError(
+        (e.message || "Could not read device location.") +
+          " Analysis will continue without device location.",
+      );
     } finally {
       setLocationBusy(false);
     }
-  }
 
-  async function run() {
-    if (!file || !metadata) return;
-    const preview = await createImageThumbnail(file),
-      result = await analyze(
-        file,
-        { ...metadata, manualLocationName: metadata.manualLocationName.trim() },
-        preview,
-        confidence,
-      );
+    const analysisMetadata = {
+        ...metadata,
+        manualLocationName: (metadata.manualLocationName || "").trim(),
+        currentDeviceLocation,
+        currentDeviceLocationRequested: true,
+        currentDeviceLocationAvailable: Boolean(currentDeviceLocation),
+        currentDeviceLocationOmittedForPrivacy: false,
+      },
+      preview = await createImageThumbnail(file),
+      result = await analyze(file, analysisMetadata, preview, confidence);
     if (result) {
       saveAnalysis(result);
       navigate("/results/" + result.id, { state: { analysis: result } });
@@ -118,11 +121,12 @@ export default function AnalyzeImage() {
         {metadata && (
           <section className="panel space-y-4 p-5">
             <div>
-              <h3 className="section-title">Optional location information</h3>
+              <h3 className="section-title">Location information</h3>
               <p className="mt-1 text-xs leading-5 text-slate-500">
-                Photo GPS is read from EXIF when present. You can add a place
-                name or request the device's current location; that location may
-                differ from where the photo was taken.
+                When you analyze this image, your browser will ask to share the
+                device's current location. Allowing it adds coordinates to the
+                report; denying it will not stop the analysis. Device location
+                may differ from where the photo was taken.
               </p>
             </div>
 
@@ -144,22 +148,6 @@ export default function AnalyzeImage() {
               />
             </label>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                variant="secondary"
-                loading={locationBusy}
-                onClick={useDeviceLocation}
-              >
-                <MapPin size={16} />
-                Use current device location
-              </Button>
-              <p className="max-w-xl text-xs leading-5 text-slate-500">
-                Clicking requests browser permission so the demo can add current
-                coordinates to this report. The request is never automatic.
-              </p>
-            </div>
-
             {locationError && (
               <p role="alert" className="text-xs text-rose-700">
                 {locationError}
@@ -167,9 +155,8 @@ export default function AnalyzeImage() {
             )}
 
             <p className="rounded-lg bg-[#f7faf7] p-3 text-xs leading-5 text-slate-600">
-              Exact coordinates are excluded from browser history. Reports
-              exclude exact GPS by default, and you can opt in on the report
-              page before export.
+              If allowed, device coordinates and the location capture time are
+              saved with this analysis and shown in its report.
             </p>
           </section>
         )}
@@ -236,11 +223,15 @@ export default function AnalyzeImage() {
             Image is analyzed in real-time by your custom-trained YOLOv8 computer vision model.
           </p>
           <Button
-            disabled={!file || !metadata || metadataLoading}
-            loading={loading}
+            disabled={!file || !metadata || metadataLoading || locationBusy}
+            loading={loading || locationBusy}
             onClick={run}
           >
-            {loading ? "Analyzing with YOLOv8…" : "Analyze image with YOLO"}
+            {locationBusy
+              ? "Requesting location…"
+              : loading
+                ? "Analyzing with YOLOv8…"
+                : "Analyze image with YOLO"}
           </Button>
         </div>
       </div>

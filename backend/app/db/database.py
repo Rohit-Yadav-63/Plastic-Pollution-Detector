@@ -120,6 +120,7 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def _serialize_row(row: AnalysisRecord) -> Dict[str, Any]:
+    report_obj = json.loads(row.report_json) if row.report_json else None
     return {
         "id": row.id,
         "fileName": row.file_name,
@@ -133,7 +134,8 @@ def _serialize_row(row: AnalysisRecord) -> Dict[str, Any]:
         "categoryCounts": json.loads(row.category_counts or "{}"),
         "detections": json.loads(row.detections_json or "[]"),
         "annotatedImage": row.annotated_image,
-        "report": json.loads(row.report_json) if row.report_json else None,
+        "report": report_obj,
+        "deviceLocation": report_obj.get("deviceLocation") if report_obj else None,
     }
 
 

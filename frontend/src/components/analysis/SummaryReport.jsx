@@ -34,7 +34,7 @@ function recommendations(counts) {
   return notes;
 }
 export default function SummaryReport({ analysis }) {
-  const [includeExact, setIncludeExact] = useState(false),
+  const [includeExact, setIncludeExact] = useState(true),
     counts = getCounts(analysis),
     id = analysis.id || "demo-report";
   function print() {
@@ -83,8 +83,8 @@ export default function SummaryReport({ analysis }) {
           className="mt-1 accent-forest"
         />
         <span>
-          Include exact GPS coordinates in downloaded and printed reports. Leave
-          unchecked to exclude them.
+          Include exact GPS coordinates in downloaded and printed reports. This
+          report includes the device location captured for this analysis.
         </span>
       </label>
       <div className="mt-5 grid gap-5 lg:grid-cols-2">

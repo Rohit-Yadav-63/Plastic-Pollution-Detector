@@ -2,11 +2,11 @@ import base64
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
 
 from ..db.database import save_analysis_record
-from ..models.schemas import AnalysisResponse
+from ..models.schemas import AnalysisResponse, DeviceLocation
 from ..services.detector import PlasticDetector
 
 logger = logging.getLogger(__name__)
@@ -67,6 +67,10 @@ async def analyze_image(
         le=0.95,
         description="Confidence threshold (defaults to 0.25)",
     ),
+    latitude: Optional[float] = Form(None, ge=-90, le=90),
+    longitude: Optional[float] = Form(None, ge=-180, le=180),
+    location_accuracy: Optional[float] = Form(None, ge=0),
+    location_captured_at: Optional[str] = Form(None, max_length=64),
 ):
     contents = await _validate_and_read_image(file)
 
@@ -78,16 +82,34 @@ async def analyze_image(
         )
 
     try:
+        if (latitude is None) != (longitude is None):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Latitude and longitude must be supplied together.",
+            )
+        device_location = (
+            DeviceLocation(
+                latitude=latitude,
+                longitude=longitude,
+                accuracy=location_accuracy,
+                capturedAt=location_captured_at,
+            )
+            if latitude is not None and longitude is not None
+            else None
+        )
         response = detector.analyze(
             image_bytes=contents,
             filename=file.filename or "uploaded_image.jpg",
             conf_threshold=confidence,
+            device_location=device_location,
         )
         try:
             save_analysis_record(response.model_dump())
         except Exception as db_err:
             logger.warning("Could not persist analysis %s to database: %s", response.id, db_err)
         return response
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

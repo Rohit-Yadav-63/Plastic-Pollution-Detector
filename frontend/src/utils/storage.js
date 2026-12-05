@@ -14,11 +14,6 @@ function withoutExactCoordinates(analysis) {
     metadata.photoGpsOmittedForPrivacy = true;
     delete metadata.photoGps;
   }
-  if (metadata.currentDeviceLocation) {
-    metadata.currentDeviceLocationAvailable = true;
-    metadata.currentDeviceLocationOmittedForPrivacy = true;
-    delete metadata.currentDeviceLocation;
-  }
   return { ...analysis, metadata };
 }
 export function saveAnalysis(x) {

@@ -1,4 +1,5 @@
 import { ShieldCheck } from "lucide-react";
+import { formatDate } from "../../utils/formatters";
 function MapLink({ location }) {
   const href =
     "https://www.openstreetmap.org/?mlat=" +
@@ -28,6 +29,12 @@ function Coordinates({ value, includeExact }) {
         <>
           Lat {value.latitude.toFixed(5)}, Lon {value.longitude.toFixed(5)} ·{" "}
           <MapLink location={value} />
+          {Number.isFinite(value.accuracy) && (
+            <> · accuracy ±{Math.round(value.accuracy)} m</>
+          )}
+          {value.capturedAt && (
+            <> · captured {formatDate(value.capturedAt)}</>
+          )}
         </>
       ) : (
         "Exact coordinates are available in this session."
@@ -78,6 +85,10 @@ export default function LocationDisplay({
         ) : metadata.currentDeviceLocationOmittedForPrivacy ? (
           <p className="mt-1 text-xs text-slate-600">
             Coordinates were omitted from browser history for privacy.
+          </p>
+        ) : metadata.currentDeviceLocationRequested ? (
+          <p className="mt-1 text-xs text-slate-600">
+            Location was unavailable or permission was denied.
           </p>
         ) : (
           <p className="mt-1 text-xs text-slate-600">

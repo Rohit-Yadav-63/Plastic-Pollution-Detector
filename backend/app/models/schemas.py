@@ -17,6 +17,13 @@ class DetectionItem(BaseModel):
     box: BoundingBox
 
 
+class DeviceLocation(BaseModel):
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+    accuracy: Optional[float] = Field(None, ge=0)
+    capturedAt: Optional[str] = None
+
+
 class ReportSummary(BaseModel):
     totalItems: int
     severityScore: int
@@ -26,6 +33,7 @@ class ReportSummary(BaseModel):
     categoryCounts: Dict[str, int]
     recommendations: List[str]
     environmentalImpact: str
+    deviceLocation: Optional[DeviceLocation] = None
 
 
 class AnalysisResponse(BaseModel):
@@ -40,6 +48,7 @@ class AnalysisResponse(BaseModel):
     areaDensity: float = 0.0
     detections: List[DetectionItem]
     categoryCounts: Dict[str, int]
+    deviceLocation: Optional[DeviceLocation] = None
     annotatedImage: Optional[str] = Field(
         None, description="Base64 encoded JPEG data URL of detection visual"
     )

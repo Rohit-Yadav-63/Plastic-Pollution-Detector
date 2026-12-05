@@ -21,6 +21,7 @@ from ..models.schemas import (
     AnalysisResponse,
     BoundingBox,
     DetectionItem,
+    DeviceLocation,
     ReportSummary,
 )
 from .severity import calculate_severity, generate_recommendations
@@ -263,6 +264,7 @@ class PlasticDetector:
         image_bytes: bytes,
         filename: str = "uploaded_image.jpg",
         conf_threshold: Optional[float] = None,
+        device_location: Optional[DeviceLocation] = None,
     ) -> AnalysisResponse:
         """Run plastic-only YOLOv8 inference, calculate severity, and render annotated JPEG."""
         if not self.is_loaded or self.model is None:
@@ -385,6 +387,7 @@ class PlasticDetector:
             categoryCounts=category_counts,
             recommendations=recommendations,
             environmentalImpact=environmental_impact,
+            deviceLocation=device_location,
         )
 
         return AnalysisResponse(
@@ -399,6 +402,7 @@ class PlasticDetector:
             areaDensity=severity.area_density,
             detections=detections,
             categoryCounts=category_counts,
+            deviceLocation=device_location,
             annotatedImage=annotated_b64,
             report=report_summary,
         )
