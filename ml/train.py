@@ -1,15 +1,14 @@
 """
 YOLOv8 Fine-Tuning Script for PlastiScan AI
 ===========================================
-Fine-tunes YOLOv8s (or YOLOv8m) on the unified 9-class plastic waste dataset
-and automatically promotes the trained `best.pt` to `ml/model/best.pt`.
+Fine-tunes a lightweight YOLOv8 checkpoint on the unified 9-class dataset.
+Training does not replace the production weights unless --deploy is supplied.
 
 Best practices applied:
-  - Starts from yolov8s.pt (far better small-object & bottle/straw recall than yolov8n)
-  - Trains on 100% of dataset (fraction=1.0) at 640x640 resolution
-  - Uses AdamW + Cosine LR schedule + warmup + early stopping (patience=20)
-  - Uses copy_paste & mixup augmentations to boost underrepresented plastic classes
-  - Evaluates on held-out test split and saves confusion matrix & curves to ml/results/
+  - Defaults to the current lightweight project checkpoint (nano-sized) as a warm start
+  - Uses laptop-friendly image size, batch size, workers, and early stopping
+  - Evaluates on held-out test split when available, otherwise validation split
+  - Keeps deployment opt-in so an unverified run cannot replace working weights
 """
 
 import argparse
@@ -28,12 +27,14 @@ os.environ.setdefault("YOLO_CONFIG_DIR", str(YOLO_CONFIG_DIR.parent))
 
 def train(
     data_yaml: Path,
-    base_model: str = "yolov8s.pt",
-    epochs: int = 80,
+    base_model: str = str(ML_DIR / "model" / "best.pt"),
+    epochs: int = 35,
     imgsz: int = 640,
-    batch: int = 16,
+    batch: int = 4,
     device: str = "",
-    patience: int = 20,
+    patience: int = 10,
+    workers: int = 0,
+    deploy: bool = False,
     project_dir: Path = PROJECT_ROOT / "runs" / "detect",
     run_name: str = "plastiscan_v2",
 ) -> Path:
@@ -46,6 +47,10 @@ def train(
         )
 
     print(f"Starting YOLOv8 fine-tuning with base={base_model}, data={data_yaml}")
+    if not base_model or (base_model.endswith(".pt") and not Path(base_model).exists()):
+        # A model name such as yolov8n.pt is downloaded by Ultralytics if needed.
+        if Path(base_model).is_absolute() or "/" in base_model or "\\" in base_model:
+            raise FileNotFoundError(f"Base checkpoint not found: {base_model}")
     model = YOLO(base_model)
 
     results = model.train(
@@ -54,10 +59,13 @@ def train(
         patience=patience,
         imgsz=imgsz,
         batch=batch,
-        device=device if device else None,
-        fraction=1.0,              # Use 100% of training images
-        optimizer="AdamW",
-        lr0=0.002,
+        device=device if device else None,  # Ultralytics selects CPU/CUDA automatically
+        workers=workers,
+        cache=False,
+        amp=False if device.lower() == "cpu" else True,
+        fraction=1.0,
+        optimizer="auto",
+        lr0=0.001,
         lrf=0.01,
         cos_lr=True,
         warmup_epochs=3.0,
@@ -65,10 +73,10 @@ def train(
         # Augmentations tuned for outdoor/shoreline plastic waste
         mosaic=1.0,
         close_mosaic=10,
-        mixup=0.10,
-        copy_paste=0.10,
-        degrees=15.0,
-        scale=0.5,
+        mixup=0.05,
+        copy_paste=0.0,
+        degrees=5.0,
+        scale=0.35,
         fliplr=0.5,
         hsv_h=0.015,
         hsv_s=0.6,
@@ -76,7 +84,7 @@ def train(
         # Outputs
         project=str(project_dir),
         name=run_name,
-        exist_ok=True,
+        exist_ok=False,
         plots=True,
         save=True,
         val=True,
@@ -100,17 +108,18 @@ def train(
         f"Precision: {metrics.box.mp:.4f}, Recall: {metrics.box.mr:.4f}"
     )
 
-    # Deploy new best.pt into ml/model/best.pt (backing up previous model)
-    target_dir = ML_DIR / "model"
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target_weights = target_dir / "best.pt"
-    if target_weights.exists():
-        backup_path = target_dir / "best.pt.bak"
-        shutil.copy2(target_weights, backup_path)
-        print(f"Backed up previous weights to {backup_path}")
-
-    shutil.copy2(best_weights, target_weights)
-    print(f"Deployed new trained model to {target_weights}")
+    target_weights = ML_DIR / "model" / "best.pt"
+    if deploy:
+        target_weights.parent.mkdir(parents=True, exist_ok=True)
+        if target_weights.exists():
+            backup_path = target_weights.with_name("best.pt.bak")
+            shutil.copy2(target_weights, backup_path)
+            print(f"Backed up previous weights to {backup_path}")
+        shutil.copy2(best_weights, target_weights)
+        print(f"Deployed new trained model to {target_weights}")
+    else:
+        print(f"Training complete. Candidate weights: {best_weights}")
+        print("Review metrics and sample predictions, then rerun with --deploy to promote.")
 
     # Copy evaluation artifacts to ml/results/
     results_dir = ML_DIR / "results"
@@ -129,15 +138,17 @@ def main():
         "--data",
         type=Path,
         default=ML_DIR / "dataset" / "data.yaml",
-        help="Path to dataset data.yaml",
+        help="Path to the generated dataset/data.yaml (absolute dataset root)",
     )
-    parser.add_argument("--model", type=str, default="yolov8s.pt", help="Pretrained base weights (yolov8s.pt or yolov8m.pt)")
-    parser.add_argument("--epochs", type=int, default=80)
+    parser.add_argument("--model", type=str, default=str(ML_DIR / "model" / "best.pt"), help="Warm-start weights; use yolov8n.pt for COCO-pretrained nano")
+    parser.add_argument("--epochs", type=int, default=35)
     parser.add_argument("--imgsz", type=int, default=640)
-    parser.add_argument("--batch", type=int, default=16)
+    parser.add_argument("--batch", type=int, default=4)
     parser.add_argument("--device", type=str, default="", help="CUDA device e.g. '0' or 'cpu'")
-    parser.add_argument("--patience", type=int, default=20)
+    parser.add_argument("--workers", type=int, default=0, help="Use 0 for Windows/laptop stability")
+    parser.add_argument("--patience", type=int, default=10)
     parser.add_argument("--name", type=str, default="plastiscan_v2")
+    parser.add_argument("--deploy", action="store_true", help="Back up and replace ml/model/best.pt after training")
     args = parser.parse_args()
 
     train(
@@ -148,6 +159,8 @@ def main():
         batch=args.batch,
         device=args.device,
         patience=args.patience,
+        workers=args.workers,
+        deploy=args.deploy,
         run_name=args.name,
     )
 

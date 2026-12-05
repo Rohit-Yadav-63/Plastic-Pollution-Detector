@@ -268,12 +268,15 @@ class PlasticDetector:
         if not self.is_loaded or self.model is None:
             raise RuntimeError("YOLO model is not loaded. Check MODEL_PATH configuration.")
 
+        # A moderately low default helps retain small, partially occluded litter.
+        # Keep an explicit API threshold authoritative; otherwise cap the configured
+        # default at 0.12 so the common 0.25 setting does not discard weak candidates.
         conf = (
             float(conf_threshold)
             if conf_threshold is not None
-            else settings.CONFIDENCE_THRESHOLD
+            else min(float(settings.CONFIDENCE_THRESHOLD), 0.12)
         )
-        conf = max(0.05, min(0.95, conf))
+        conf = max(0.01, min(0.95, conf))
 
         try:
             image = Image.open(io.BytesIO(image_bytes))
@@ -284,8 +287,12 @@ class PlasticDetector:
         results = self.model.predict(
             source=image,
             conf=conf,
-            iou=settings.IOU_THRESHOLD,
-            imgsz=settings.IMG_SIZE,
+            # A larger inference canvas improves recall for small objects. Keep an
+            # environment-configured larger size, but avoid running below 960 here.
+            imgsz=max(int(settings.IMG_SIZE), 960),
+            # Raising NMS IoU allows more nearby/overlapping litter instances through.
+            iou=max(float(settings.IOU_THRESHOLD), 0.65),
+            max_det=1000,
             augment=settings.USE_TTA,
             verbose=False,
         )
@@ -332,7 +339,10 @@ class PlasticDetector:
                     )
                 )
 
-        detections = self._suppress_duplicates(raw_detections, iou_thresh=0.55)
+        # Ultralytics already performs NMS. This final cross-class guard is only for
+        # near-identical boxes on the same item; a high threshold avoids removing
+        # distinct, adjacent pieces of litter.
+        detections = self._suppress_duplicates(raw_detections, iou_thresh=0.80)
         # Re-index IDs cleanly after NMS
         for idx, det in enumerate(detections, start=1):
             det.id = f"det-{idx}"
